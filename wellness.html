@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Daily Wellness Journey</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Source+Sans+Pro:wght@400;600&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Azure & Ash -->
+    <!-- Application Structure Plan: The SPA is designed as an interactive daily timeline or "journey." This structure was chosen because a daily routine is inherently linear. A central, clickable timeline allows the user to see the day at a glance and dive into details for specific events without being overwhelmed by all the information at once. A dynamic "What's Next?" panel provides immediate utility by highlighting the current or next activity based on real-time. This task-oriented approach is more engaging and user-friendly than a static table. The dashboard is completed with a data visualization (donut chart) for a high-level overview of time allocation and a static card for essential weekly rules. -->
+    <!-- Visualization & Content Choices: 
+        - Daily Schedule -> Goal: Organize -> Method: Interactive vertical timeline (HTML/CSS/JS) -> Interaction: Click to display details -> Justification: Provides a clear, chronological flow of the day, making it easy to navigate.
+        - Current/Next Activity -> Goal: Inform -> Method: Dynamic text panel (HTML/JS) -> Interaction: Automatically updates on load -> Justification: Offers immediate, context-sensitive information, enhancing usability.
+        - Time Allocation -> Goal: Compare/Inform -> Method: Donut Chart (Chart.js/Canvas) -> Interaction: Hover tooltips -> Justification: Visually summarizes how the day is balanced across key activities like sleep, exercise, and meals.
+        - Weekly Rules -> Goal: Inform -> Method: Static info card (HTML/CSS) -> Interaction: None -> Justification: Keeps essential, non-daily guidelines persistently visible.
+        - Protein Rotation -> Goal: Inform -> Method: Conditional text (JS logic) -> Interaction: Automatically displays correct protein based on the day -> Justification: Automates a recurring rule, reducing cognitive load for the user.
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Source Sans Pro', sans-serif;
+            background-color: #f4f4f5; /* zinc-100 */
+            color: #27272a; /* zinc-800 */
+        }
+        .font-heading {
+            font-family: 'Poppins', sans-serif;
+        }
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: -2.625rem;
+            top: 0.5rem;
+            width: 1rem;
+            height: 1rem;
+            background-color: #d4d4d8; /* zinc-300 */
+            border-radius: 9999px;
+            border: 3px solid #f4f4f5; /* zinc-100 */
+            transition: all 0.3s ease;
+            z-index: 10;
+        }
+        .timeline-item.active::before, .timeline-item:hover::before {
+            background-color: #3b82f6; /* blue-500 */
+            transform: scale(1.25);
+        }
+        .timeline-item.completed::before {
+            background-color: #16a34a; /* green-600 */
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 380px;
+        }
+        .card {
+            background-color: #ffffff;
+            border: 1px solid #e4e4e7; /* zinc-200 */
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.07), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .card-active-glow {
+            box-shadow: 0 0 25px 8px rgba(59, 130, 246, 0.2);
+        }
+        #summary-modal { display: none; }
+        .modal-open { overflow: hidden; }
+        .sub-activity-btn {
+            padding: 0.25rem 0.75rem;
+            font-size: 0.875rem;
+            font-weight: 600;
+            border-radius: 0.5rem;
+            transition: background-color 0.2s;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 320px;
+            }
+        }
+    </style>
+</head>
+<body class="antialiased">
+    <div class="container mx-auto p-4 sm:p-6 md:p-8">
+        <header class="text-center mb-10">
+            <h1 class="text-4xl md:text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-sky-500 font-heading">My Daily Wellness Journey</h1>
+            <div id="hero-slider-wrapper" class="rounded-xl mt-4">
+                <div id="hero-slider" class="relative w-full max-w-2xl mx-auto h-12 overflow-hidden">
+                    <div id="quote-container" class="absolute top-0 left-0 h-full w-full flex" style="transition: transform 1.5s ease-in-out;">
+                        <!-- Quotes will be injected here by JS -->
+                    </div>
+                </div>
+            </div>
+            <p class="text-zinc-500 mt-3 text-lg font-semibold">
+                <span id="current-day"></span> | <span id="current-time">Loading time...</span>
+            </p>
+        </header>
+
+        <div class="flex justify-center gap-4 mb-8">
+            <button id="start-day-btn" class="px-6 py-2 bg-green-600 text-white font-semibold rounded-xl shadow-md hover:bg-green-700 transition">Start Day</button>
+            <button id="end-day-btn" class="px-6 py-2 bg-red-500 text-white font-semibold rounded-xl shadow-md hover:bg-red-600 transition hidden">End Day & View Summary</button>
+            <button id="view-summary-btn" class="px-6 py-2 bg-slate-500 text-white font-semibold rounded-xl shadow-md hover:bg-slate-600 transition">View Last Summary</button>
+        </div>
+
+        <main class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div class="lg:col-span-3">
+                 <div class="p-6 rounded-2xl shadow-lg h-full card">
+                    <h2 class="text-xl font-semibold mb-6 text-zinc-700 font-heading">Daily Timeline</h2>
+                    <div id="timeline-wrapper" class="relative border-l-2 border-zinc-200 ml-10">
+                        <div id="timeline-progress" class="absolute top-0 left-[-2px] w-1 bg-blue-500 transition-all duration-500" style="height: 0%;"></div>
+                        <div id="timeline-container"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-6 flex flex-col gap-8">
+                <div id="next-activity-container" class="bg-gradient-to-br from-blue-600 to-sky-500 text-white p-6 rounded-2xl shadow-xl text-center card">
+                    <h3 class="text-lg font-semibold opacity-90">EMBRACE WHAT'S NEXT</h3>
+                    <p id="next-activity-text" class="text-3xl font-bold mt-2 tracking-wide font-heading">Calculating...</p>
+                    <p id="next-activity-time" class="opacity-80 text-lg mt-1">--:--</p>
+                </div>
+                <div id="details-card" class="p-6 rounded-2xl shadow-lg flex-grow card">
+                    <h2 id="details-title" class="text-2xl font-bold mb-4 text-zinc-800 font-heading">Select an Activity</h2>
+                    <div id="details-content" class="text-zinc-600 space-y-3 text-base">
+                        <p>Click on an item from the timeline on the left to see its details. This panel will show you specific exercises, meal options, and other important information for each part of your day.</p>
+                    </div>
+                    <div id="navigation-controls" class="mt-6 flex justify-center gap-4"></div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-3 flex flex-col gap-8">
+                 <div class="p-6 rounded-2xl shadow-lg card">
+                    <h2 class="text-xl font-semibold mb-4 text-center text-zinc-700 font-heading">Progress Report</h2>
+                    <div class="text-center mb-6">
+                        <p class="text-zinc-500">Overall Completion</p>
+                        <p class="text-3xl font-bold my-2 font-heading"><span id="completed-count">0</span> / <span id="total-count">0</span></p>
+                        <div class="w-full bg-zinc-200 rounded-full h-2.5">
+                            <div id="progress-bar" class="bg-blue-500 h-2.5 rounded-full" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <hr class="my-4 border-zinc-200">
+                    <h3 class="text-lg font-semibold mb-3 text-zinc-600 font-heading text-center">Category Breakdown</h3>
+                    <div id="category-progress-container" class="space-y-3"></div>
+                </div>
+                <div class="p-6 rounded-2xl shadow-lg card">
+                    <h2 class="text-xl font-semibold mb-4 text-center text-zinc-700 font-heading">Daily Notes</h2>
+                    <textarea id="daily-notes-textarea" class="w-full h-24 p-2 border border-zinc-300 rounded-lg focus:ring-2 focus:ring-blue-400 focus:outline-none transition" placeholder="Your thoughts and reflections..."></textarea>
+                </div>
+                 <div class="p-6 rounded-2xl shadow-lg card">
+                    <h2 class="text-xl font-semibold mb-4 text-center text-zinc-700 font-heading">Time Allocation</h2>
+                    <div class="chart-container">
+                        <canvas id="timeAllocationChart"></canvas>
+                    </div>
+                </div>
+                <div class="p-6 rounded-2xl shadow-lg card">
+                    <h2 class="text-xl font-semibold mb-4 text-zinc-700 font-heading">Weekly Rules</h2>
+                    <ul id="weekly-rules-list" class="text-zinc-600"></ul>
+                </div>
+            </div>
+        </main>
+    </div>
+    
+    <div id="summary-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-lg shadow-xl p-8 max-w-lg w-full max-h-[90vh] overflow-y-auto">
+            <h2 class="text-2xl font-bold mb-4 text-zinc-800 font-heading">Session Summary</h2>
+            <div id="summary-content" class="text-zinc-600"></div>
+            <button id="close-summary-btn" class="mt-6 w-full px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition">Close</button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            
+            function createSubTasks(detailsArray, type = 'checklist') {
+                return detailsArray.map((detail) => ({ 
+                    text: detail, 
+                    type: type, 
+                    completed: false, 
+                    startTime: null, 
+                    trackedDuration: null 
+                }));
+            }
+
+            let schedule = [
+                { id: 0, time: "4:30", title: "Wake Up", duration: 10, category: "Routine", details: createSubTasks(["Drink 500 ml warm water with ½ lemon.", "Light cool water splash on face (ice water dip max 10 sec)."]), completed: false },
+                { id: 1, time: "4:40", title: "Breathing & Mobility", duration: 20, category: "Wellness", details: createSubTasks(["<strong>Anulom Vilom:</strong> 5 min", "<strong>Bhramari Pranayama:</strong> 3 min", "<strong>Neck circles:</strong> 5 each direction", "<strong>Shoulder rolls:</strong> 5 forward, 5 backward", "<strong>Arm circles:</strong> 5 each direction", "<strong>Side bends:</strong> 1 min each side"], 'timed'), completed: false },
+                { id: 2, time: "5:00", title: "Morning Workout", duration: 25, category: "Exercise", details: createSubTasks(["<strong>March in place (slow):</strong> 2 min nonstop", "<strong>Wall push-ups:</strong> 3×12 reps (rest 30-60s)", "<strong>Bodyweight squats:</strong> 3×12 reps (rest 30-60s)", "<strong>Standing oblique twists:</strong> 3×20 reps (10 each side)", "<strong>Side leg raises:</strong> 3×12 each leg (rest 30-60s)", "<strong>Bird-dog:</strong> 3×10 each side"], 'timed'), completed: false },
+                { id: 3, time: "7:15", title: "Breakfast", duration: 30, category: "Nutrition", details: createSubTasks(["<strong>Option 1:</strong> 2 ragi balls + curd + cucumber & carrot slices", "<strong>Option 2:</strong> Oats with banana + 5 soaked almonds"]), completed: false },
+                { id: 4, time: "10:30", title: "Morning Snack", duration: 15, category: "Nutrition", details: createSubTasks(["(Optional)", "<strong>If hungry:</strong> Apple or pomegranate (small bowl)", "<strong>If not hungry:</strong> Water or green tea"]), completed: false },
+                { id: 5, time: "13:15", title: "Lunch", duration: 45, category: "Nutrition", details: createSubTasks(["2 ragi balls + curd + cucumber-carrot salad", "<strong>Protein Rotation:</strong><br><span id='protein-rotation'></span>"]), completed: false },
+                { id: 6, time: "16:30", title: "Evening Activity", duration: 30, category: "Exercise", details: createSubTasks(["Brisk walk for 20–30 min"], 'timed'), completed: false },
+                { id: 7, time: "16:50", title: "Evening Snack", duration: 15, category: "Nutrition", details: createSubTasks(["(Optional)", "<strong>If hungry:</strong> Orange or roasted chickpeas (½ cup)", "<strong>If not hungry:</strong> Water or green tea"]), completed: false },
+                { id: 8, time: "18:30", title: "Core Strengthening", duration: 20, category: "Exercise", details: createSubTasks(["<strong>Seated knee lifts:</strong> 3×12 reps (rest 30-60s)", "<strong>Glute bridge:</strong> 3×12 reps (rest 30-60s)", "<strong>Side plank:</strong> 3×15 sec each side", "<strong>Wall sit:</strong> 3×20 sec hold (rest 30-60s)"], 'timed'), completed: false },
+                { id: 9, time: "20:30", title: "Dinner", duration: 45, category: "Nutrition", details: createSubTasks(["<strong>Option 1:</strong> 1 ragi ball + light vegetable curry", "<strong>Option 2:</strong> 2 chapatis + dal & vegetables", "<strong class='text-red-600'>❌ No rice at night</strong>"]), completed: false },
+                { id: 10, time: "21:30", title: "Pre-Sleep", duration: 30, category: "Routine", details: createSubTasks(["Warm turmeric milk – 150–200 ml", "Sleep before 10:00 PM"]), completed: false }
+            ];
+
+            const weeklyRules = [
+                { icon: '🧘', text: '<strong>Sunday →</strong> Active rest day (only light stretching)' },
+                { icon: '💧', text: '<strong>3 liters water/day</strong>' },
+                { icon: '🍟', text: 'Avoid fried foods, bakery, sugary drinks, and heavy junk food' },
+                { icon: '🧂', text: 'Keep salt light' },
+                { icon: '🛀', text: 'Bath time max 15–20 min' }
+            ];
+            
+            const motivationalQuotes = [
+                "Every small step forward is a victory.",
+                "Consistency is the key to unlocking your potential.",
+                "Believe in the progress you are making.",
+                "One day at a time is all it takes.",
+                "Your dedication today is your strength tomorrow."
+            ];
+
+            const categoryIcons = { "Routine": "✨", "Wellness": "🧘‍♀️", "Exercise": "🏋️‍♂️", "Nutrition": "🥗" };
+            
+            let sessionStartTime = null;
+            let activityInterval = null;
+            let currentViewedItemId = null;
+            let currentSlideIndex = 0;
+            let notesTimeout = null;
+
+            const timelineContainer = document.getElementById('timeline-container');
+            const timelineProgress = document.getElementById('timeline-progress');
+            const detailsCard = document.getElementById('details-card');
+            const detailsTitle = document.getElementById('details-title');
+            const detailsContent = document.getElementById('details-content');
+            const navigationControls = document.getElementById('navigation-controls');
+            const startDayBtn = document.getElementById('start-day-btn');
+            const endDayBtn = document.getElementById('end-day-btn');
+            const viewSummaryBtn = document.getElementById('view-summary-btn');
+            const summaryModal = document.getElementById('summary-modal');
+            const closeSummaryBtn = document.getElementById('close-summary-btn');
+            const summaryContent = document.getElementById('summary-content');
+            const timeEl = document.getElementById('current-time');
+            const dayEl = document.getElementById('current-day');
+            const quoteContainer = document.getElementById('quote-container');
+            const heroSliderWrapper = document.getElementById('hero-slider-wrapper');
+            const completedCountEl = document.getElementById('completed-count');
+            const totalCountEl = document.getElementById('total-count');
+            const progressBarEl = document.getElementById('progress-bar');
+            const categoryProgressContainer = document.getElementById('category-progress-container');
+            const notesTextarea = document.getElementById('daily-notes-textarea');
+
+            function updateClock() {
+                const now = new Date();
+                const dayOptions = { weekday: 'long' };
+                const timeOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' };
+                dayEl.textContent = now.toLocaleDateString('en-IN', dayOptions);
+                timeEl.textContent = now.toLocaleTimeString('en-IN', timeOptions);
+            }
+            setInterval(updateClock, 1000);
+            updateClock();
+
+            function renderMotivationalSlider() {
+                motivationalQuotes.forEach(quote => {
+                    const slide = document.createElement('div');
+                    slide.className = 'quote-slide w-full h-full flex-shrink-0 flex items-center justify-center text-zinc-500 text-xl font-serif italic';
+                    slide.textContent = `"${quote}"`;
+                    quoteContainer.appendChild(slide);
+                });
+                
+                const firstSlideClone = quoteContainer.firstElementChild.cloneNode(true);
+                quoteContainer.appendChild(firstSlideClone);
+
+                const slides = document.querySelectorAll('.quote-slide');
+                let slideIndex = 0;
+
+                const updateActiveSlide = () => {
+                    slides.forEach((slide, index) => {
+                        if (index === (slideIndex % motivationalQuotes.length)) {
+                            slide.classList.add('active');
+                        } else {
+                            slide.classList.remove('active');
+                        }
+                    });
+                };
+
+                updateActiveSlide();
+
+                setInterval(() => {
+                    slideIndex++;
+                    quoteContainer.style.transition = 'transform 1.5s ease-in-out';
+                    quoteContainer.style.transform = `translateX(-${slideIndex * 100}%)`;
+                    updateActiveSlide();
+
+                    if (slideIndex === motivationalQuotes.length) {
+                        setTimeout(() => {
+                            quoteContainer.style.transition = 'none';
+                            slideIndex = 0;
+                            quoteContainer.style.transform = `translateX(0%)`;
+                            updateActiveSlide();
+                        }, 1500);
+                    }
+                }, 7000);
+            }
+
+            function formatTime(timeStr) {
+                const [hour, minute] = timeStr.split(':').map(Number);
+                const ampm = hour >= 12 ? 'PM' : 'AM';
+                const formattedHour = hour % 12 === 0 ? 12 : hour % 12;
+                const formattedMinute = minute.toString().padStart(2, '0');
+                return `${formattedHour}:${formattedMinute} ${ampm}`;
+            }
+
+            function timeToMinutes(timeStr) {
+                const [hour, minute] = timeStr.split(':').map(Number);
+                return hour * 60 + minute;
+            }
+            
+            function formatDuration(ms) {
+                if (ms === null || ms < 0) return "N/A";
+                const totalSeconds = Math.floor(ms / 1000);
+                const minutes = Math.floor(totalSeconds / 60);
+                const seconds = totalSeconds % 60;
+                return `${minutes}m ${seconds}s`;
+            }
+            
+            function goHome() {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                document.querySelectorAll('.timeline-item').forEach(el => el.classList.remove('active'));
+                document.querySelectorAll('.card').forEach(c => c.classList.remove('card-active-glow'));
+                detailsTitle.innerHTML = 'Select an Activity';
+                detailsContent.innerHTML = '<p>Click on an item from the timeline on the left to see its details. This panel will show you specific exercises, meal options, and other important information for each part of your day.</p>';
+                navigationControls.innerHTML = '';
+                currentViewedItemId = null;
+            }
+
+            function handleTimelineClick(itemId) {
+                updateDetails(itemId);
+                document.querySelectorAll('.timeline-item').forEach(el => el.classList.remove('active'));
+                document.querySelector(`.timeline-item[data-id='${itemId}']`).classList.add('active');
+                
+                document.querySelectorAll('.card').forEach(c => c.classList.remove('card-active-glow'));
+                detailsCard.classList.add('card-active-glow');
+                detailsCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+
+            function renderTimeline() {
+                timelineContainer.innerHTML = '';
+                schedule.forEach(item => {
+                    const itemEl = document.createElement('div');
+                    itemEl.className = 'timeline-item relative pl-8 pb-8 cursor-pointer group';
+                    if (item.completed) itemEl.classList.add('completed');
+                    itemEl.dataset.id = item.id;
+                    itemEl.innerHTML = `
+                        <p class="text-sm text-zinc-500">${formatTime(item.time)}</p>
+                        <h4 class="font-semibold text-zinc-800 group-hover:text-blue-600 transition-colors">${item.title}</h4>
+                    `;
+                    itemEl.addEventListener('click', () => handleTimelineClick(item.id));
+                    timelineContainer.appendChild(itemEl);
+                });
+            }
+
+            function updateDetails(id) {
+                currentViewedItemId = id;
+                const item = schedule.find(s => s.id === parseInt(id));
+                if (!item) return;
+
+                const icon = categoryIcons[item.category] || '◆';
+                detailsTitle.innerHTML = `<span class="mr-2">${icon}</span> ${item.title}`;
+                
+                let contentHtml = '<ul class="space-y-4">';
+                item.details.forEach((subTask, index) => {
+                    let controlHtml = '';
+                    if (subTask.type === 'timed') {
+                        if (subTask.startTime && !subTask.completed) {
+                            const elapsed = formatDuration(Date.now() - subTask.startTime);
+                            controlHtml = `<div class="text-blue-600 font-semibold">${elapsed}</div><button data-id="${id}" data-index="${index}" class="complete-sub-activity-btn sub-activity-btn bg-green-600 text-white hover:bg-green-700">Complete</button>`;
+                        } else if (subTask.completed) {
+                            controlHtml = `<div class="text-green-600 font-semibold">✓ ${formatDuration(subTask.trackedDuration)}</div>`;
+                        } else {
+                            controlHtml = `<button data-id="${id}" data-index="${index}" class="start-sub-activity-btn sub-activity-btn bg-blue-600 text-white hover:bg-blue-700">Start</button>`;
+                        }
+                    } else { // checklist type
+                        if (subTask.completed) {
+                            controlHtml = `<div class="text-green-600 font-semibold">✓ Done</div>`;
+                        } else {
+                            controlHtml = `<button data-id="${id}" data-index="${index}" class="mark-done-btn sub-activity-btn bg-blue-600 text-white hover:bg-blue-700">Mark as Done</button>`;
+                        }
+                    }
+                    contentHtml += `<li class="flex items-center justify-between"><span class="flex-1 pr-4">${subTask.text}</span><div class="flex items-center gap-4">${controlHtml}</div></li>`;
+                });
+                contentHtml += '</ul>';
+                detailsContent.innerHTML = contentHtml;
+                
+                if (item.title === "Lunch") {
+                    const day = new Date().getDay();
+                    const proteinText = (day === 0 || day === 3 || day === 5) ? '1 boiled egg' : '20–25 g baked peanuts (~25-30 pieces)';
+                    setTimeout(() => {
+                        const proteinEl = document.getElementById('protein-rotation');
+                        if (proteinEl) proteinEl.innerHTML = proteinText;
+                    }, 0);
+                }
+
+                let navHtml = '';
+                if (id > 0) {
+                    navHtml += `<button id="prev-activity-btn" data-previd="${id - 1}" class="flex-1 px-4 py-2 bg-slate-500 text-white font-semibold rounded-lg hover:bg-slate-600 transition">← Previous</button>`;
+                } else {
+                    navHtml += `<div class="flex-1"></div>`;
+                }
+                
+                navHtml += `<button id="home-nav-btn" class="flex-1 px-4 py-2 bg-slate-600 text-white font-semibold rounded-lg hover:bg-slate-700 transition">Home</button>`;
+
+                if (id < schedule.length - 1) {
+                    navHtml += `<button id="next-activity-btn" data-nextid="${id + 1}" class="flex-1 px-4 py-2 bg-slate-500 text-white font-semibold rounded-lg hover:bg-slate-600 transition">Next →</button>`;
+                } else {
+                    navHtml += `<div class="flex-1"></div>`;
+                }
+                navigationControls.innerHTML = navHtml;
+            }
+            
+            detailsContent.addEventListener('click', (e) => {
+                const target = e.target.closest('button');
+                if (!target) return;
+
+                const id = parseInt(target.dataset.id);
+                const index = parseInt(target.dataset.index);
+                const item = schedule.find(s => s.id === id);
+                const subTask = item.details[index];
+
+                if (target.classList.contains('start-sub-activity-btn')) {
+                    subTask.startTime = Date.now();
+                    if (activityInterval) clearInterval(activityInterval);
+                    activityInterval = setInterval(() => {
+                        if (currentViewedItemId === id) updateDetails(id);
+                    }, 1000);
+                } else if (target.classList.contains('complete-sub-activity-btn')) {
+                    subTask.completed = true;
+                    subTask.trackedDuration = Date.now() - subTask.startTime;
+                    subTask.startTime = null;
+                    if (activityInterval) {
+                        clearInterval(activityInterval);
+                        activityInterval = null;
+                    }
+                } else if (target.classList.contains('mark-done-btn')) {
+                    subTask.completed = true;
+                }
+
+                if (item.details.every(st => st.completed)) {
+                    item.completed = true;
+                    renderTimeline();
+                    updateAllProgressReports();
+                }
+                updateDetails(id);
+            });
+
+            navigationControls.addEventListener('click', (e) => {
+                if (e.target.id === 'next-activity-btn') {
+                    const nextId = parseInt(e.target.dataset.nextid);
+                    handleTimelineClick(nextId);
+                } else if (e.target.id === 'prev-activity-btn') {
+                    const prevId = parseInt(e.target.dataset.previd);
+                    handleTimelineClick(prevId);
+                } else if (e.target.id === 'home-nav-btn') {
+                    goHome();
+                }
+            });
+
+            function setNextActivity() {
+                const now = new Date();
+                const nowInMinutes = now.getHours() * 60 + now.getMinutes();
+                let nextActivity = schedule.find(item => timeToMinutes(item.time) > nowInMinutes && !item.completed) || null;
+
+                const nextActivityText = document.getElementById('next-activity-text');
+                const nextActivityTime = document.getElementById('next-activity-time');
+                
+                if (nextActivity) {
+                    nextActivityText.textContent = nextActivity.title;
+                    nextActivityTime.textContent = formatTime(nextActivity.time);
+                    document.querySelectorAll('.timeline-item').forEach(el => el.classList.remove('active'));
+                    const activeItem = document.querySelector(`.timeline-item[data-id='${nextActivity.id}']`);
+                    if(activeItem) activeItem.classList.add('active');
+                } else {
+                    nextActivityText.textContent = "Day Complete!";
+                    nextActivityTime.textContent = "Time to rest";
+                    document.getElementById('next-activity-container').classList.replace('from-blue-600', 'from-slate-600');
+                    document.getElementById('next-activity-container').classList.replace('to-sky-500', 'to-slate-700');
+                }
+            }
+            
+            function updateAllProgressReports() {
+                const totalActivities = schedule.length;
+                const completedActivities = schedule.filter(item => item.completed).length;
+                const percentage = totalActivities > 0 ? (completedActivities / totalActivities) * 100 : 0;
+
+                completedCountEl.textContent = completedActivities;
+                totalCountEl.textContent = totalActivities;
+                progressBarEl.style.width = `${percentage}%`;
+                timelineProgress.style.height = `${percentage}%`;
+
+                const categoryProgress = schedule.reduce((acc, item) => {
+                    if (!acc[item.category]) {
+                        acc[item.category] = { completed: 0, total: 0 };
+                    }
+                    acc[item.category].total++;
+                    if (item.completed) {
+                        acc[item.category].completed++;
+                    }
+                    return acc;
+                }, {});
+
+                categoryProgressContainer.innerHTML = '';
+                for (const category in categoryProgress) {
+                    const { completed, total } = categoryProgress[category];
+                    const catPercentage = total > 0 ? (completed / total) * 100 : 0;
+                    const categoryHtml = `
+                        <div>
+                            <div class="flex justify-between items-center mb-1">
+                                <span class="text-sm font-medium text-zinc-600">${category}</span>
+                                <span class="text-sm font-medium text-zinc-500">${completed} / ${total}</span>
+                            </div>
+                            <div class="w-full bg-zinc-200 rounded-full h-1.5">
+                                <div class="bg-blue-500 h-1.5 rounded-full" style="width: ${catPercentage}%"></div>
+                            </div>
+                        </div>
+                    `;
+                    categoryProgressContainer.innerHTML += categoryHtml;
+                }
+            }
+
+            function showSummary() {
+                const lastSession = JSON.parse(localStorage.getItem('wellnessSession'));
+                if (!lastSession) {
+                    summaryContent.innerHTML = '<p>No session data found. Start a new day to track your progress!</p>';
+                } else {
+                    const totalDuration = formatDuration(lastSession.endTime - lastSession.startTime);
+                    let completedHtml = '<div class="space-y-4">';
+                    const completedActivities = lastSession.schedule.filter(item => item.details.some(st => st.completed));
+                    
+                    if (completedActivities.length > 0) {
+                        completedActivities.forEach(item => {
+                            completedHtml += `<div><h4 class="font-semibold text-zinc-700">${item.title}</h4><ul class="pl-4 mt-1 space-y-1 list-disc list-inside">`;
+                            const trackedSubTasks = item.details.filter(st => st.completed);
+                            trackedSubTasks.forEach(st => {
+                                const durationText = st.trackedDuration ? `: ${formatDuration(st.trackedDuration)}` : ' - Done';
+                                completedHtml += `<li><span class="text-zinc-500">${st.text.replace(/<[^>]*>/g, '')}</span>${durationText}</li>`;
+                            });
+                            completedHtml += `</ul></div>`;
+                        });
+                    } else {
+                        completedHtml += '<p>No activities were completed in this session.</p>';
+                    }
+                    completedHtml += '</div>';
+
+                    summaryContent.innerHTML = `
+                        <p class="mb-4"><strong>Total Session Time:</strong> ${totalDuration}</p>
+                        <h3 class="font-bold text-lg mb-2">Completed Activities Breakdown:</h3>
+                        ${completedHtml}
+                    `;
+                }
+                summaryModal.style.display = 'flex';
+                document.body.classList.add('modal-open');
+            }
+            
+            startDayBtn.addEventListener('click', () => {
+                sessionStartTime = Date.now();
+                startDayBtn.classList.add('hidden');
+                endDayBtn.classList.remove('hidden');
+                schedule.forEach(item => {
+                    item.completed = false;
+                    item.details.forEach(st => {
+                        st.completed = false;
+                        st.startTime = null;
+                        st.trackedDuration = null;
+                    });
+                });
+                renderTimeline();
+                updateAllProgressReports();
+            });
+
+            endDayBtn.addEventListener('click', () => {
+                const sessionEndTime = Date.now();
+                const sessionData = {
+                    startTime: sessionStartTime,
+                    endTime: sessionEndTime,
+                    schedule: JSON.parse(JSON.stringify(schedule))
+                };
+                localStorage.setItem('wellnessSession', JSON.stringify(sessionData));
+                sessionStartTime = null;
+                startDayBtn.classList.remove('hidden');
+                endDayBtn.classList.add('hidden');
+                showSummary();
+            });
+            
+            viewSummaryBtn.addEventListener('click', showSummary);
+            closeSummaryBtn.addEventListener('click', () => {
+                summaryModal.style.display = 'none';
+                document.body.classList.remove('modal-open');
+            });
+            
+            notesTextarea.addEventListener('input', () => {
+                clearTimeout(notesTimeout);
+                notesTimeout = setTimeout(() => {
+                    localStorage.setItem('dailyNotes', notesTextarea.value);
+                }, 500);
+            });
+            
+            function loadNotes() {
+                const savedNotes = localStorage.getItem('dailyNotes');
+                if (savedNotes) {
+                    notesTextarea.value = savedNotes;
+                }
+            }
+
+            function renderWeeklyRules() {
+                const listEl = document.getElementById('weekly-rules-list');
+                listEl.innerHTML = '';
+                weeklyRules.forEach(rule => {
+                    const li = document.createElement('li');
+                    li.className = 'flex items-start';
+                    li.innerHTML = `<span class="mr-3 text-xl">${rule.icon}</span> <span>${rule.text}</span>`;
+                    listEl.appendChild(li);
+                });
+            }
+            
+            function renderTimeAllocationChart() {
+                const ctx = document.getElementById('timeAllocationChart').getContext('2d');
+                const totalMinutesInDay = 24 * 60;
+                const sleepMinutes = 6.5 * 60; 
+                const categoryTotals = schedule.reduce((acc, item) => {
+                    acc[item.category] = (acc[item.category] || 0) + item.duration;
+                    return acc;
+                }, {});
+                const scheduledMinutes = Object.values(categoryTotals).reduce((sum, val) => sum + val, 0) + sleepMinutes;
+                const freeTimeMinutes = totalMinutesInDay - scheduledMinutes;
+                new Chart(ctx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Sleep', 'Exercise', 'Nutrition', 'Wellness', 'Routine', 'Free Time'],
+                        datasets: [{
+                            label: 'Time Allocation (in hours)',
+                            data: [ (sleepMinutes / 60).toFixed(1), (categoryTotals['Exercise'] / 60).toFixed(1), (categoryTotals['Nutrition'] / 60).toFixed(1), (categoryTotals['Wellness'] / 60).toFixed(1), (categoryTotals['Routine'] / 60).toFixed(1), (freeTimeMinutes / 60).toFixed(1) ],
+                            backgroundColor: [ 'rgba(59, 130, 246, 0.7)', 'rgba(236, 72, 153, 0.7)', 'rgba(34, 197, 94, 0.7)', 'rgba(20, 184, 166, 0.7)', 'rgba(168, 85, 247, 0.7)', 'rgba(100, 116, 139, 0.7)' ],
+                            borderColor: 'rgba(255, 255, 255, 0.8)', borderWidth: 3, hoverOffset: 15
+                        }]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false, cutout: '65%',
+                        plugins: {
+                            legend: { position: 'bottom', labels: { padding: 20, boxWidth: 15, font: { size: 14, family: 'Source Sans Pro' }, color: '#52525b' } },
+                            tooltip: { callbacks: { label: function(context) { let label = context.label || ''; if (label) { label += ': '; } if (context.parsed !== null) { label += context.parsed + ' hours'; } return label; } } }
+                        }
+                    }
+                });
+            }
+
+            renderTimeline();
+            renderWeeklyRules();
+            setNextActivity();
+            updateAllProgressReports();
+            renderMotivationalSlider();
+            loadNotes();
+            setInterval(setNextActivity, 60000);
+            renderTimeAllocationChart();
+        });
+    </script>
+</body>
+</html>
